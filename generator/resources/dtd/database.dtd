@@ -127,6 +127,7 @@
                 onUpdate (CASCADE|cascade|SETNULL|setnull|RESTRICT|restrict|NONE|none) "none"
                 onDelete (CASCADE|cascade|SETNULL|setnull|RESTRICT|restrict|NONE|none) "none"
                 skipSql (true|false) "false"
+                skipRefFK (true|false) "false"
                 >
 
         <!ELEMENT reference EMPTY>

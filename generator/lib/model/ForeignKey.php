@@ -54,6 +54,13 @@ class ForeignKey extends XMLElement
      */
     protected $skipSql = false;
 
+    /**
+     * Whether the foreign table gets no reverse side (referrer) for this foreign key.
+     *
+     * @var       boolean
+     */
+    protected $skipRefFK = false;
+
     // the uppercase equivalent of the onDelete/onUpdate values in the dtd
     const NONE = ""; // No "ON [ DELETE | UPDATE]" behaviour specified.
     const NOACTION = "NO ACTION";
@@ -104,6 +111,7 @@ class ForeignKey extends XMLElement
         $this->onDelete = $this->normalizeFKey($onDelete);
 
         $this->skipSql = $this->booleanValue($this->getAttribute("skipSql"));
+        $this->skipRefFK = $this->booleanValue($this->getAttribute('skipRefFK'));
     }
 
     /**
@@ -714,6 +722,22 @@ class ForeignKey extends XMLElement
     }
 
     /**
+     * Set whether the foreign table gets no reverse side for this foreign key.
+     */
+    public function setSkipRefFK(bool $v): void
+    {
+        $this->skipRefFK = $v;
+    }
+
+    /**
+     * Whether the foreign table gets no reverse side for this foreign key.
+     */
+    public function isSkipRefFK(): bool
+    {
+        return $this->skipRefFK;
+    }
+
+    /**
      * Whether this foreign key is matched by an inverse foreign key (on foreign table).
      *
      * This is to prevent duplicate columns being generated for a 1:1 relationship that is represented
@@ -795,6 +819,10 @@ class ForeignKey extends XMLElement
 
         if ($this->getOnUpdate()) {
             $fkNode->setAttribute('onUpdate', $this->getOnUpdate());
+        }
+
+        if ($this->isSkipRefFK()) {
+            $fkNode->setAttribute('skipRefFK', 'true');
         }
 
         for ($i = 0, $size = count($this->localColumns); $i < $size; $i++) {

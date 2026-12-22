@@ -144,6 +144,7 @@ class Table extends ScopedElement implements IDMethod
      * @var ForeignKey[]
      */
     private $referrers = array();
+    private $skippedReferrers = array();
 
     /**
      * Names of foreign tables.
@@ -910,6 +911,26 @@ class Table extends ScopedElement implements IDMethod
     }
 
     /**
+     * Records a foreign key that refers to this table but asked for no reverse side (skipRefFK).
+     */
+    public function addSkippedReferrer(ForeignKey $fk)
+    {
+        if (!in_array($fk, $this->skippedReferrers, true)) {
+            $this->skippedReferrers[] = $fk;
+        }
+    }
+
+    /**
+     * Get the references to this table that are not referrers (skipRefFK).
+     *
+     * @return ForeignKey[]
+     */
+    public function getSkippedReferrers()
+    {
+        return $this->skippedReferrers;
+    }
+
+    /**
      * Browses the foreign keys and creates referrers for the foreign table.
      * This method can be called several times on the same table. It only
      * adds the missing referrers and is non-destructive.
@@ -922,9 +943,13 @@ class Table extends ScopedElement implements IDMethod
             // table referrers
             $foreignTable = $this->getDatabase()->getTable($foreignKey->getForeignTableName());
             if ($foreignTable !== null) {
-                $referrers = $foreignTable->getReferrers();
-                if ($referrers === null || !in_array($foreignKey, $referrers, true)) {
-                    $foreignTable->addReferrer($foreignKey);
+                if ($foreignKey->isSkipRefFK()) {
+                    $foreignTable->addSkippedReferrer($foreignKey);
+                } else {
+                    $referrers = $foreignTable->getReferrers();
+                    if ($referrers === null || !in_array($foreignKey, $referrers, true)) {
+                        $foreignTable->addReferrer($foreignKey);
+                    }
                 }
             } elseif ($throwErrors) {
                 throw new BuildException(sprintf(
@@ -962,7 +987,9 @@ class Table extends ScopedElement implements IDMethod
                 }
                 $foreignColumn = $foreignTable->getColumn($foreignColumnName);
                 if ($foreignColumn !== null) {
-                    if (!$foreignColumn->hasReferrer($foreignKey)) {
+                    if ($foreignKey->isSkipRefFK()) {
+                        $foreignTable->addSkippedReferrer($foreignKey);
+                    } elseif (!$foreignColumn->hasReferrer($foreignKey)) {
                         $foreignColumn->addReferrer($foreignKey);
                     }
                 } elseif ($throwErrors) {
