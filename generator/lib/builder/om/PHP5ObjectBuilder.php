@@ -3673,21 +3673,24 @@ EOT;
         // Now add bi-directional relationship binding, taking into account whether this is
         // a one-to-one relationship.
 
-        if ($fk->isLocalPrimaryKey()) {
-            $script .= "
+        // A skipRefFK key has no other direction: the related class has no set/add for it.
+        if (!$fk->isSkipRefFK()) {
+            if ($fk->isLocalPrimaryKey()) {
+                $script .= "
         // Add binding for other direction of this 1:1 relationship.
         if (\$v !== null) {
             \$v->set" . $this->getRefFKPhpNameAffix($fk, $plural = false) . "(\$this);
         }
 ";
-        } else {
-            $script .= "
+            } else {
+                $script .= "
         // Add binding for other direction of this n:n relationship.
         // If this object has already been added to the $className object, it will not be re-added.
         if (\$v !== null) {
             \$v->add" . $this->getRefFKPhpNameAffix($fk, $plural = false) . "(\$this);
         }
 ";
+            }
         }
 
         $script .= "
@@ -3764,13 +3767,27 @@ EOT;
         if ($useRetrieveByPk) {
             $script .= "
             \$this->$varName = " . $fkQueryBuilder->getClassname() . "::create()->findPk($localColumns, \$con);";
+        } elseif ($fk->isSkipRefFK()) {
+            // the related query class has no filterBy<Ref>() for this key: filter on its columns
+            $fkPeerBuilder = $this->getNewPeerBuilder($this->getForeignTable($fk));
+            $this->declareClassFromBuilder($fkPeerBuilder->getStubPeerBuilder());
+            $script .= "
+            \$this->$varName = " . $fkQueryBuilder->getClassname() . "::create()";
+            foreach ($fk->getLocalForeignMapping() as $localName => $foreignName) {
+                $script .= "
+                ->addUsingAlias(" . $fkPeerBuilder->getColumnConstant($fk->getForeignTable()->getColumn($foreignName)) . ", \$this->" . strtolower($table->getColumn($localName)->getName()) . ", Criteria::EQUAL)";
+            }
+            $script .= "
+                ->findOne(\$con);";
         } else {
             $script .= "
             \$this->$varName = " . $fkQueryBuilder->getClassname() . "::create()
                 ->filterBy" . $this->getRefFKPhpNameAffix($fk, $plural = false) . "(\$this) // here
                 ->findOne(\$con);";
         }
-        if ($fk->isLocalPrimaryKey()) {
+        if ($fk->isSkipRefFK()) {
+            // no other direction to bind
+        } elseif ($fk->isLocalPrimaryKey()) {
             $script .= "
             // Because this foreign key represents a one-to-one relationship, we will create a bi-directional association.
             \$this->{$varName}->set" . $this->getRefFKPhpNameAffix($fk, $plural = false) . "(\$this);";

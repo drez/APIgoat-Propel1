@@ -2382,6 +2382,10 @@ abstract class " . $this->getClassname() . $extendingPeerClass . "
                             $script .= "
                 // one to one relationship
                 \$obj1->set" . $joinedTablePeerBuilder->getObjectClassname() . "(\$obj2);";
+                        } elseif ($fk->isSkipRefFK()) {
+                            // no add<Ref>() on the joined class: attach forward only
+                            $script .= "
+                \$obj1->set" . $this->getFKPhpNameAffix($fk, $plural = false) . "(\$obj2);";
                         } else {
                             $script .= "
                 \$obj2->add" . $joinedTableObjectBuilder->getRefFKPhpNameAffix($fk, $plural = false) . "(\$obj1);";
@@ -2642,6 +2646,10 @@ abstract class " . $this->getClassname() . $extendingPeerClass . "
                 if ($fk->isLocalPrimaryKey()) {
                     $script .= "
                 \$obj1->set" . $joinedTablePeerBuilder->getObjectClassname() . "(\$obj" . $index . ");";
+                } elseif ($fk->isSkipRefFK()) {
+                    // no add<Ref>() on the joined class: attach forward only
+                    $script .= "
+                \$obj1->set" . $this->getFKPhpNameAffix($fk, $plural = false) . "(\$obj" . $index . ");";
                 } else {
                     $script .= "
                 \$obj" . $index . "->add" . $joinedTableObjectBuilder->getRefFKPhpNameAffix($fk, $plural = false) . "(\$obj1);";
@@ -2913,6 +2921,10 @@ abstract class " . $this->getClassname() . $extendingPeerClass . "
                         if ($subfk->isLocalPrimaryKey()) {
                             $script .= "
                 \$obj1->set" . $joinedTablePeerBuilder->getObjectClassname() . "(\$obj" . $index . ");";
+                        } elseif ($subfk->isSkipRefFK()) {
+                            // no add<Ref>() on the joined class: attach forward only
+                            $script .= "
+                \$obj1->set" . $this->getFKPhpNameAffix($subfk, $plural = false) . "(\$obj" . $index . ");";
                         } else {
                             $script .= "
                 \$obj" . $index . "->add" . $joinedTableObjectBuilder->getRefFKPhpNameAffix($subfk, $plural = false) . "(\$obj1);";

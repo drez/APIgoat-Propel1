@@ -560,7 +560,9 @@ class PHP5ObjectNoCollectionBuilder extends PHP5ObjectBuilder
             $script .= "
             \$this->$varName = " . $fkPeerBuilder->getPeerClassname() . "::doSelectOne(\$c, \$con);";
         }
-        if ($fk->isLocalPrimaryKey()) {
+        if ($fk->isSkipRefFK()) {
+            // no other direction to bind
+        } elseif ($fk->isLocalPrimaryKey()) {
             $script .= "
             // Because this foreign key represents a one-to-one relationship, we will create a bi-directional association.
             \$this->{$varName}->set" . $this->getRefFKPhpNameAffix($fk, $plural = false) . "(\$this);";
