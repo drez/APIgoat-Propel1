@@ -917,6 +917,16 @@ class Table extends ScopedElement implements IDMethod
     }
 
     /**
+     * Get every foreign key that refers to this table, skipRefFK ones included, in registration order.
+     *
+     * @return ForeignKey[]
+     */
+    public function getAllReferrers()
+    {
+        return $this->referrers;
+    }
+
+    /**
      * Records a foreign key that refers to this table but asked for no reverse side (skipRefFK).
      */
     public function addSkippedReferrer(ForeignKey $fk)

@@ -835,7 +835,8 @@ class Column extends XMLElement
     }
 
     /**
-     * Get list of references to this column.
+     * Get list of references to this column, without the skipRefFK ones
+     * (filtered here: a key may be flagged after it was registered).
      */
     public function getReferrers()
     {
@@ -843,7 +844,9 @@ class Column extends XMLElement
             $this->referrers = array();
         }
 
-        return $this->referrers;
+        return array_values(array_filter($this->referrers, function (ForeignKey $fk) {
+            return !$fk->isSkipRefFK();
+        }));
     }
 
     public function hasReferrers()
