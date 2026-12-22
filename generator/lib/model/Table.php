@@ -141,10 +141,12 @@ class Table extends ScopedElement implements IDMethod
     /**
      * Foreign Keys that refer to this table.
      *
+     * Every foreign key pointing at this table, in registration order, skipRefFK ones included
+     * (addExtraIndices() needs them all, in that order). Read through getReferrers()/getSkippedReferrers().
+     *
      * @var ForeignKey[]
      */
     private $referrers = array();
-    private $skippedReferrers = array();
 
     /**
      * Names of foreign tables.
@@ -490,7 +492,9 @@ class Table extends ScopedElement implements IDMethod
         // since MySQL needs an index on any column that is referenced by another table
         // (yep, MySQL _is_ a PITA)
         $counter = 0;
-        foreach ($this->getReferrers() as $foreignKey) {
+        // all of them: a skipRefFK key still needs the referenced column indexed, and the
+        // counter in the index name follows registration order
+        foreach ($this->referrers as $foreignKey) {
             $referencedColumns = $foreignKey->getForeignColumnObjects();
             $referencedColumnsHash = $this->getColumnList($referencedColumns);
             if (!empty($referencedColumns) && !array_key_exists($referencedColumnsHash, $_indices)) {
@@ -903,11 +907,13 @@ class Table extends ScopedElement implements IDMethod
     }
 
     /**
-     * Get list of references to this table.
+     * Get list of references to this table, without the skipRefFK ones.
      */
     public function getReferrers()
     {
-        return $this->referrers;
+        return array_values(array_filter($this->referrers, function (ForeignKey $fk) {
+            return !$fk->isSkipRefFK();
+        }));
     }
 
     /**
@@ -915,8 +921,8 @@ class Table extends ScopedElement implements IDMethod
      */
     public function addSkippedReferrer(ForeignKey $fk)
     {
-        if (!in_array($fk, $this->skippedReferrers, true)) {
-            $this->skippedReferrers[] = $fk;
+        if (!in_array($fk, $this->referrers, true)) {
+            $this->referrers[] = $fk;
         }
     }
 
@@ -927,7 +933,9 @@ class Table extends ScopedElement implements IDMethod
      */
     public function getSkippedReferrers()
     {
-        return $this->skippedReferrers;
+        return array_values(array_filter($this->referrers, function (ForeignKey $fk) {
+            return $fk->isSkipRefFK();
+        }));
     }
 
     /**

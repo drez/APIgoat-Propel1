@@ -585,7 +585,8 @@
             <xs:annotation>
                 <xs:documentation xml:lang="en">
                     Instructs Propel to generate no reverse side (referrer methods, joins, relation map entry) on the
-                    foreign table for this foreign key.
+                    foreign table for this foreign key. A flagged key is also left out of emulated ON DELETE
+                    CASCADE/SET NULL (PeerBuilder), so it is meant for RESTRICT or database-enforced keys.
                 </xs:documentation>
             </xs:annotation>
         </xs:attribute>
