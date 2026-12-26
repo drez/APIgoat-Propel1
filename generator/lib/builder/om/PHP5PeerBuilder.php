@@ -291,7 +291,7 @@ abstract class " . $this->getClassname() . $extendingPeerClass . "
     /** The enumerated values for the " . $col->getName() . " field */";
                 foreach ($col->getValueSet() as $value) {
                     $script .= "
-    const " . $this->getColumnName($col) . '_' . $this->getEnumValueConstant($value) . " = '" . $value . "';";
+    const " . $this->getColumnName($col) . '_' . $this->getEnumValueConstant($value) . " = '" . addcslashes($value, "\\'") . "';";
                 }
                 $script .= "
 ";

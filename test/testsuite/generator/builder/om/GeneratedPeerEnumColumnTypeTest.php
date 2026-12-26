@@ -26,7 +26,7 @@ class GeneratedPeerEnumColumnTypeTest extends PHPUnit_Framework_TestCase
 <database name="generated_object_complex_type_test_103">
     <table name="complex_column_type_entity_103">
         <column name="id" primaryKey="true" type="INTEGER" autoIncrement="true" />
-        <column name="bar" type="ENUM" valueSet="foo, bar, baz, 1, 4,(, foo bar " />
+        <column name="bar" type="ENUM" valueSet="foo, bar, baz, 1, 4,(, foo bar, d'accord " />
     </table>
 </database>
 EOF;
@@ -44,6 +44,7 @@ EOF;
             array('ComplexColumnTypeEntity103Peer::BAR_4', '4'),
             array('ComplexColumnTypeEntity103Peer::BAR__', '('),
             array('ComplexColumnTypeEntity103Peer::BAR_FOO_BAR', 'foo bar'),
+            array('ComplexColumnTypeEntity103Peer::BAR_D_ACCORD', "d'accord"),
         );
     }
 
@@ -58,13 +59,13 @@ EOF;
 
     public function testGetValueSets()
     {
-        $expected = array(ComplexColumnTypeEntity103Peer::BAR => array('foo', 'bar', 'baz', '1', '4', '(', 'foo bar'));
+        $expected = array(ComplexColumnTypeEntity103Peer::BAR => array('foo', 'bar', 'baz', '1', '4', '(', 'foo bar', "d'accord"));
         $this->assertEquals($expected, ComplexColumnTypeEntity103Peer::getValueSets());
     }
 
     public function testGetValueSet()
     {
-        $expected = array('foo', 'bar', 'baz', '1', '4', '(', 'foo bar');
+        $expected = array('foo', 'bar', 'baz', '1', '4', '(', 'foo bar', "d'accord");
         $this->assertEquals($expected, ComplexColumnTypeEntity103Peer::getValueSet(ComplexColumnTypeEntity103Peer::BAR));
     }
 
