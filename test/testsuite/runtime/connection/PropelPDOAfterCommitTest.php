@@ -46,6 +46,14 @@ class PropelPDOAfterCommitTest extends \PHPUnit\Framework\TestCase
         return (int) $con->query('SELECT COUNT(*) FROM item')->fetchColumn();
     }
 
+    /** The callbacks still queued, where no behaviour shows it without also dropping them. */
+    private function pending(PropelPDO $con)
+    {
+        $property = new ReflectionProperty('PropelPDO', 'afterCommitCallbacks');
+
+        return $property->getValue($con);
+    }
+
     public static function connectionClasses()
     {
         return array(array('PropelPDO'), array('MssqlPropelPDO'));
@@ -130,23 +138,29 @@ class PropelPDOAfterCommitTest extends \PHPUnit\Framework\TestCase
         $this->assertSame(array(), $this->calls);
     }
 
-    public function testForceRollBackFromANestedLevelDropsTheCallbacks()
+    #[\PHPUnit\Framework\Attributes\DataProvider('connectionClasses')]
+    public function testForceRollBackFromANestedLevelDropsTheCallbacks($class)
     {
-        $con = $this->createConnection();
+        $con = $this->createConnection($class);
 
         $con->beginTransaction();
         $con->beginTransaction();
+        $con->exec("INSERT INTO item VALUES ('x')");
         $con->afterCommit($this->record('dropped'));
         $con->forceRollBack();
+
+        $this->assertSame(0, $con->getNestedTransactionCount());
+        $this->assertSame(0, $this->countItems($con));
 
         $con->beginTransaction();
         $con->commit();
         $this->assertSame(array(), $this->calls);
     }
 
-    public function testCommitRefusedAfterAnInnerRollBackDropsTheCallbacks()
+    #[\PHPUnit\Framework\Attributes\DataProvider('connectionClasses')]
+    public function testCommitRefusedAfterAnInnerRollBackDropsTheCallbacks($class)
     {
-        $con = $this->createConnection();
+        $con = $this->createConnection($class);
 
         $con->beginTransaction();
         $con->exec("INSERT INTO item VALUES ('x')");
@@ -162,10 +176,60 @@ class PropelPDOAfterCommitTest extends \PHPUnit\Framework\TestCase
             $this->assertStringContainsString('nested transaction', $e->getMessage());
         }
 
+        $this->assertSame(array(), $this->pending($con));
+        if ($class === 'MssqlPropelPDO') {
+            // no abort on a refused commit here: the caller rolls back
+            $this->assertSame(1, $con->getNestedTransactionCount());
+            $con->rollBack();
+        }
+
+        $this->assertSame(0, $con->getNestedTransactionCount());
         $this->assertSame(0, $this->countItems($con));
 
         $con->beginTransaction();
         $con->commit();
+        $this->assertSame(array(), $this->calls);
+    }
+
+    public static function mssqlRollBackMethods()
+    {
+        return array(array('rollBack'), array('forceRollBack'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('mssqlRollBackMethods')]
+    public function testMssqlRollBackStatementThatThrowsStillDropsTheCallbacks($method)
+    {
+        $con = $this->createConnection('MssqlPropelPDO');
+
+        $con->beginTransaction();
+        $con->afterCommit($this->record('dropped'));
+        // ends the transaction behind the back of the connection: ROLLBACK will fail
+        $con->exec('COMMIT');
+
+        try {
+            $con->$method();
+            $this->fail('The rollback statement should have thrown');
+        } catch (PDOException $e) {
+        }
+
+        $this->assertSame(array(), $this->pending($con));
+    }
+
+    public function testMssqlCommitStatementThatFailsSilentlyDropsTheCallbacks()
+    {
+        $con = $this->createConnection('MssqlPropelPDO');
+        $con->exec('PRAGMA foreign_keys = ON');
+        $con->exec('CREATE TABLE parent (id INTEGER PRIMARY KEY)');
+        $con->exec('CREATE TABLE child (parent_id INTEGER REFERENCES parent (id) DEFERRABLE INITIALLY DEFERRED)');
+        $con->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_SILENT);
+
+        $con->beginTransaction();
+        $con->exec('INSERT INTO child VALUES (1)');
+        $con->afterCommit($this->record('dropped'));
+
+        $this->assertFalse($con->commit());
+        $this->assertSame(0, $con->getNestedTransactionCount());
+        $this->assertSame(array(), $this->pending($con));
         $this->assertSame(array(), $this->calls);
     }
 
@@ -237,18 +301,28 @@ class PropelPDOAfterCommitTest extends \PHPUnit\Framework\TestCase
             throw $first;
         });
         $con->afterCommit($this->record('a'));
-        $con->afterCommit(function () {
-            throw new Error('second');
+        $second = null;
+        $con->afterCommit(function () use (&$second) {
+            throw $second = new Error('secret row value');
         });
         $con->afterCommit($this->record('b'));
+        $log = tempnam(sys_get_temp_dir(), 'aftercommit');
+        $previousLog = ini_set('error_log', $log);
 
         try {
             $con->commit();
             $this->fail('The first exception should have been rethrown');
         } catch (RuntimeException $e) {
             $this->assertSame($first, $e);
+        } finally {
+            ini_set('error_log', $previousLog);
+            $logged = file_get_contents($log);
+            unlink($log);
         }
 
+        $this->assertStringContainsString('Error in ' . __FILE__ . ':' . $second->getLine(), $logged);
+        $this->assertStringNotContainsString('secret row value', $logged);
+        $this->assertStringNotContainsString('RuntimeException', $logged);
         $this->assertSame(array('a', 'b'), $this->calls);
         $this->assertFalse($con->isInTransaction());
         // the usual catch { $con->rollBack(); } of the caller changes nothing
@@ -258,5 +332,75 @@ class PropelPDOAfterCommitTest extends \PHPUnit\Framework\TestCase
         $con->beginTransaction();
         $con->commit();
         $this->assertSame(array('a', 'b'), $this->calls);
+    }
+
+    private function assertLeakWasRolledBack(PropelPDO $con)
+    {
+        $this->assertSame(array('next'), $this->calls);
+        $this->assertSame(0, $con->getNestedTransactionCount());
+        // the usual catch { $con->rollBack(); } of the caller changes nothing
+        $con->rollBack();
+        $rows = $con->query('SELECT name FROM item ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
+        $this->assertSame(array('next', 'x'), $rows);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('connectionClasses')]
+    public function testCallbackThatThrowsInsideItsTransactionIsRolledBack($class)
+    {
+        $con = $this->createConnection($class);
+        $failure = new RuntimeException('leak');
+
+        $con->beginTransaction();
+        $con->exec("INSERT INTO item VALUES ('x')");
+        $con->afterCommit(function () use ($con, $failure) {
+            $con->beginTransaction();
+            $con->exec("INSERT INTO item VALUES ('leaked')");
+            $con->afterCommit($this->record('registered in the leak'));
+            throw $failure;
+        });
+        $con->afterCommit(function () use ($con) {
+            $con->beginTransaction();
+            $con->exec("INSERT INTO item VALUES ('next')");
+            $con->commit();
+            $this->calls[] = 'next';
+        });
+
+        try {
+            $con->commit();
+            $this->fail('The exception should have been rethrown');
+        } catch (RuntimeException $e) {
+            $this->assertSame($failure, $e);
+        }
+
+        $this->assertLeakWasRolledBack($con);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('connectionClasses')]
+    public function testCallbackThatLeavesATransactionOpenIsRolledBackAndReported($class)
+    {
+        $con = $this->createConnection($class);
+
+        $con->beginTransaction();
+        $con->exec("INSERT INTO item VALUES ('x')");
+        $con->afterCommit(function () use ($con) {
+            $con->beginTransaction();
+            $con->exec("INSERT INTO item VALUES ('leaked')");
+            $con->afterCommit($this->record('registered in the leak'));
+        });
+        $con->afterCommit(function () use ($con) {
+            $con->beginTransaction();
+            $con->exec("INSERT INTO item VALUES ('next')");
+            $con->commit();
+            $this->calls[] = 'next';
+        });
+
+        try {
+            $con->commit();
+            $this->fail('The open transaction should have been reported');
+        } catch (PropelException $e) {
+            $this->assertStringContainsString('left a transaction open', $e->getMessage());
+        }
+
+        $this->assertLeakWasRolledBack($con);
     }
 }

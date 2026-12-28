@@ -252,7 +252,10 @@ class PropelPDO extends PDO
     /**
      * Runs the waiting callbacks in registration order. The list is emptied
      * first, so a callback may use the connection freely. All of them run even
-     * if one throws; the first exception is rethrown afterwards.
+     * if one fails; the first exception is rethrown afterwards and the later
+     * ones are written to the error log. A transaction that a callback leaves
+     * open is rolled back, so that it cannot take in what follows, and counts
+     * as a failure.
      */
     protected function runAfterCommitCallbacks()
     {
@@ -261,10 +264,28 @@ class PropelPDO extends PDO
         $failure = null;
 
         foreach ($callbacks as $callback) {
+            $error = null;
             try {
                 $callback();
             } catch (\Throwable $e) {
-                $failure = $failure ?? $e;
+                $error = $e;
+            }
+
+            if ($this->isInTransaction()) {
+                // drops only what was registered inside this transaction
+                try {
+                    $this->forceRollBack();
+                } catch (\Throwable $e) {
+                    $error = $error ?? $e;
+                }
+                $error = $error ?? new PropelException('An after-commit callback left a transaction open; it was rolled back');
+            }
+
+            if ($failure === null) {
+                $failure = $error;
+            } elseif ($error !== null) {
+                // no message: a database message can hold row values
+                error_log(sprintf('afterCommit callback failed: %s in %s:%d', get_class($error), $error->getFile(), $error->getLine()));
             }
         }
 

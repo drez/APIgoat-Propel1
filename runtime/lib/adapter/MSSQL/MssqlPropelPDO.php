@@ -56,6 +56,7 @@ class MssqlPropelPDO extends PropelPDO
         if ($opcount > 0) {
             if ($opcount === 1) {
                 if ($this->isUncommitable) {
+                    $this->discardAfterCommitCallbacks();
                     throw new PropelException('Cannot commit because a nested transaction was rolled back');
                 } else {
                     $return = self::exec('COMMIT TRANSACTION');
@@ -93,8 +94,8 @@ class MssqlPropelPDO extends PropelPDO
         $opcount = $this->getNestedTransactionCount();
         if ($opcount > 0) {
             if ($opcount === 1) {
-                $return = self::exec('ROLLBACK TRANSACTION');
                 $this->discardAfterCommitCallbacks();
+                $return = self::exec('ROLLBACK TRANSACTION');
                 if ($this->useDebug) {
                     $this->log('Rollback transaction', null, __METHOD__);
                 }
@@ -123,12 +124,12 @@ class MssqlPropelPDO extends PropelPDO
         if ($opcount > 0) {
             // If we're in a transaction, always roll it back
             // regardless of nesting level.
+            $this->discardAfterCommitCallbacks();
             $return = self::exec('ROLLBACK TRANSACTION');
 
             // reset nested transaction count to 0 so that we don't
             // try to commit (or rollback) the transaction outside this scope.
             $this->nestedTransactionCount = 0;
-            $this->discardAfterCommitCallbacks();
 
             if ($this->useDebug) {
                 $this->log('Rollback transaction', null, __METHOD__);
