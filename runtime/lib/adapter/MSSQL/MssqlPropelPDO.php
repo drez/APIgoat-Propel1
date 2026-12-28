@@ -65,6 +65,15 @@ class MssqlPropelPDO extends PropelPDO
                 }
             }
             $this->nestedTransactionCount--;
+
+            if ($opcount === 1) {
+                // exec() returns 0 on success, false on failure
+                if ($return === false) {
+                    $this->discardAfterCommitCallbacks();
+                } else {
+                    $this->runAfterCommitCallbacks();
+                }
+            }
         }
 
         return $return;
@@ -85,6 +94,7 @@ class MssqlPropelPDO extends PropelPDO
         if ($opcount > 0) {
             if ($opcount === 1) {
                 $return = self::exec('ROLLBACK TRANSACTION');
+                $this->discardAfterCommitCallbacks();
                 if ($this->useDebug) {
                     $this->log('Rollback transaction', null, __METHOD__);
                 }
@@ -118,6 +128,7 @@ class MssqlPropelPDO extends PropelPDO
             // reset nested transaction count to 0 so that we don't
             // try to commit (or rollback) the transaction outside this scope.
             $this->nestedTransactionCount = 0;
+            $this->discardAfterCommitCallbacks();
 
             if ($this->useDebug) {
                 $this->log('Rollback transaction', null, __METHOD__);

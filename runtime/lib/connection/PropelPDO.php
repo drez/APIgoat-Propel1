@@ -71,6 +71,13 @@ class PropelPDO extends PDO
     protected $isUncommitable = false;
 
     /**
+     * Callbacks waiting for the outermost commit.
+     *
+     * @var       callable[]
+     */
+    private $afterCommitCallbacks = array();
+
+    /**
      * Count of queries performed.
      *
      * @var       integer
@@ -225,6 +232,56 @@ class PropelPDO extends PDO
     }
 
     /**
+     * Runs a callback once the data is committed: after the outermost commit()
+     * of the running transaction, or at once when there is none. A transaction
+     * that ends without a commit drops its callbacks.
+     *
+     * @param callable $callback Called without arguments, outside the transaction.
+     */
+    public function afterCommit(callable $callback): void
+    {
+        if (!$this->isInTransaction()) {
+            $callback();
+
+            return;
+        }
+
+        $this->afterCommitCallbacks[] = $callback;
+    }
+
+    /**
+     * Runs the waiting callbacks in registration order. The list is emptied
+     * first, so a callback may use the connection freely. All of them run even
+     * if one throws; the first exception is rethrown afterwards.
+     */
+    protected function runAfterCommitCallbacks()
+    {
+        $callbacks = $this->afterCommitCallbacks;
+        $this->afterCommitCallbacks = array();
+        $failure = null;
+
+        foreach ($callbacks as $callback) {
+            try {
+                $callback();
+            } catch (\Throwable $e) {
+                $failure = $failure ?? $e;
+            }
+        }
+
+        if ($failure !== null) {
+            throw $failure;
+        }
+    }
+
+    /**
+     * Forgets the waiting callbacks of a transaction that was not committed.
+     */
+    protected function discardAfterCommitCallbacks()
+    {
+        $this->afterCommitCallbacks = array();
+    }
+
+    /**
      * Overrides PDO::beginTransaction() to prevent errors due to already-in-progress transaction.
      *
      * @return boolean
@@ -252,6 +309,9 @@ class PropelPDO extends PDO
      * back, or the driver's commit throws) physically rolls back the transaction
      * (if the driver still has one open), resets the nesting state and rethrows.
      * The caller's usual catch { $con->rollBack(); throw; } is then a no-op.
+     *
+     * A successful outermost commit then runs the afterCommit() callbacks. What
+     * they throw comes out of this method, with the data already committed.
      *
      * @return boolean
      *
@@ -285,6 +345,10 @@ class PropelPDO extends PDO
             }
 
             $this->nestedTransactionCount--;
+
+            if ($opcount === 1) {
+                $this->runAfterCommitCallbacks();
+            }
         }
 
         return $return;
@@ -315,6 +379,7 @@ class PropelPDO extends PDO
                 } finally {
                     $this->nestedTransactionCount = 0;
                     $this->isUncommitable = false;
+                    $this->discardAfterCommitCallbacks();
                 }
 
                 return $return;
@@ -352,6 +417,7 @@ class PropelPDO extends PDO
                 // try to commit (or rollback) the transaction outside this scope.
                 $this->nestedTransactionCount = 0;
                 $this->isUncommitable = false;
+                $this->discardAfterCommitCallbacks();
             }
         }
 
@@ -374,6 +440,7 @@ class PropelPDO extends PDO
         }
         $this->nestedTransactionCount = 0;
         $this->isUncommitable = false;
+        $this->discardAfterCommitCallbacks();
         if ($this->useDebug) {
             $this->log('Rollback transaction (failed commit)', null, __METHOD__);
         }
